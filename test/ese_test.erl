@@ -17,7 +17,10 @@ engine_test_() ->
       fun a_goal_reaches_every_entity_once/0,
       fun aggregates_reach_the_manager/0,
       fun a_procedure_acts_through_the_validator/0,
-      fun deferred_until_fresh_telemetry/0]}.
+      fun deferred_until_fresh_telemetry/0,
+      fun an_eagent_owners_profile/0,
+      fun readings_reach_the_owner_agent/0,
+      fun the_device_api/0]}.
 
 not_configured_test() ->
     application:unset_env(ese, entity),
@@ -38,7 +41,9 @@ cleanup(Sup) ->
     Ref = monitor(process, Sup),
     exit(Sup, shutdown),
     receive {'DOWN', Ref, _, _, _} -> ok end,
-    [application:unset_env(ese, K) || K <- [entity, safety_rules, partitions, metrics, safety_policy]],
+    [application:unset_env(ese, K) || K <- [entity, safety_rules, partitions, metrics, safety_policy, agent,
+                                            eagent_owners, eagent_device_api, eagent_owner_name]],
+    catch ets:delete(ese_test_eagent),
     persistent_term:erase({ese_safety, policy}).
 
 start(Id) -> start(Id, #{}).
@@ -158,6 +163,60 @@ deferred_until_fresh_telemetry() ->
     #{pushes := 0, deferred := [<<"p">>]} = status(P),
     ok = gen_server:call(P, {telemetry, #{sim_ns => 120 * ?S, temp => 21.0}}),
     #{pushes := 1, deferred := []} = status(P).
+
+%% -- full eagent owners (eagent's API stood in for by test/device_*.erl) ------------
+
+eagent(Extra) ->
+    _ = (catch ets:delete(ese_test_eagent)),
+    ets:new(ese_test_eagent, [named_table, public, ordered_set]),
+    application:set_env(ese, agent, ese_test_entity),
+    [application:set_env(ese, K, V) || {K, V} <- Extra].
+
+an_eagent_owners_profile() ->
+    eagent([]),
+    P0 = ese_eagent:profile(#{id => <<"a1">>, cluster_mgr => <<"c1">>}),
+    #{<<"kind">> := <<"device">>, <<"name">> := <<"Point a1">>, <<"depends_on">> := [<<"c1">>, <<"line">>],
+      <<"metrics">> := [#{<<"name">> := <<"fuel">>, <<"min">> := 1.0}], <<"instructions">> := I0} = P0,
+    ?assertEqual(<<"You are the owner agent of test point a1. Read its metrics with device_metrics (device \"a1\") "
+                   "before answering. Answer briefly.">>, I0),
+    ?assertNot(is_map_key(<<"api_base_url">>, P0)),
+    %% with the device API: its address, write access, the owner who approves, and the manual
+    application:set_env(ese, eagent_device_api, <<"http://127.0.0.1:1/ents">>),
+    application:set_env(ese, eagent_owner_name, <<"alice">>),
+    #{<<"api_base_url">> := <<"http://127.0.0.1:1/ents/a1">>, <<"api_access">> := <<"read_write">>,
+      <<"owner">> := #{<<"name">> := <<"alice">>}, <<"instructions">> := I1} = ese_eagent:profile(#{id => <<"a1">>}),
+    ?assertMatch({_, _}, binary:match(I1, <<"POST /commands">>)),
+    ok = ese_eagent:attach(#{id => <<"a1">>}),
+    ok = ese_eagent:attach_group(<<"c1">>, #{name => <<"Cluster c1">>, description => <<"d">>, instructions => <<"i">>}),
+    [{_, #{<<"kind">> := <<"component">>}}] = ets:lookup(ese_test_eagent, {profile, <<"c1">>}).
+
+readings_reach_the_owner_agent() ->
+    eagent([{eagent_owners, true}]),
+    _ = start(<<"r1">>, #{v => 2.0}),
+    _ = start(<<"full-1">>),
+    R0 = ese_eagent:rejected(),
+    clock(10),
+    {ok, _} = ese_clock:step(2),
+    [#{<<"x">> := 20.0, <<"fuel">> := 10.0}, #{<<"x">> := 40.0}] =
+        [R || {{readings, <<"r1">>, _}, R} <- ets:tab2list(ese_test_eagent)],
+    %% readings eagent refuses are counted
+    ?assertEqual(R0 + 4, ese_eagent:rejected()).
+
+the_device_api() ->
+    eagent([]),
+    _ = start(<<"api">>),
+    {200, #{id := <<"api">>, lifecycle := active}} = ese_device_api:handle(<<"GET">>, <<"api">>, <<"status">>, <<>>),
+    {200, #{status := accepted}} = ese_device_api:handle(<<"POST">>, <<"api">>, <<"commands">>, <<"{\"type\": \"push\", \"dv\": 1}">>),
+    {200, #{pushes := 1}} = ese_device_api:handle(<<"GET">>, <<"api">>, <<"status">>, <<>>),
+    %% the Safety Validator still decides
+    {409, #{status := rejected, reason_codes := [dv_too_large]}} =
+        ese_device_api:handle(<<"POST">>, <<"api">>, <<"commands">>, <<"{\"type\": \"push\", \"dv\": 9}">>),
+    {200, #{pong := true}} = ese_device_api:handle(<<"POST">>, <<"api">>, <<"commands">>, <<"{\"type\": \"ping\"}">>),
+    {400, _} = ese_device_api:handle(<<"POST">>, <<"api">>, <<"commands">>, <<"{\"type\": \"fly\"}">>),
+    {400, _} = ese_device_api:handle(<<"POST">>, <<"api">>, <<"commands">>, <<"not json">>),
+    {200, #{status := accepted}} = ese_device_api:handle(<<"POST">>, <<"api">>, <<"commands">>, <<"{\"type\": \"safe_hold\"}">>),
+    {200, #{lifecycle := safe_hold}} = ese_device_api:handle(<<"GET">>, <<"api">>, <<"status">>, <<>>),
+    {404, #{error := unknown_entity}} = ese_device_api:handle(<<"GET">>, <<"nobody">>, <<"status">>, <<>>).
 
 wait(_, 0) -> error(timeout);
 wait(F, N) -> case F() of true -> ok; false -> receive after 20 -> wait(F, N - 1) end end.

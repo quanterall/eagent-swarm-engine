@@ -61,6 +61,27 @@ A rule is a pure function of the request, the state snapshot and the policy: the
 on every run and node. The request and verdict call the entity's id `sat_id`, a name from eSE's first domain that
 eSE keeps for now.
 
+## `ese_agent`: its eagent owner (optional)
+
+With the app env `agent` set to the domain's module and `eagent_owners` on, each entity can have a full eagent
+instance as its owner agent; eagent must be running in the same node.
+- **Registering an owner:** `ese_eagent:attach(Spec)` registers the entity's owner.
+- **Registering a group:** `ese_eagent:attach_group(Id, #{name, description, instructions})` registers a cluster's
+  or a formation's.
+- **Readings:** after every step eSE records the domain's readings into eagent.
+
+| Callback | What |
+|---|---|
+| `profile(Spec)` | the domain's part of the owner's profile: `owner_of` (named in the instructions), `name`, `description`, `metrics` (eagent's form, with normal ranges), `manual` (the entity's operating manual, given only with the device API), `depends_on` (besides its cluster) |
+| `readings(Ctx, D)` | its readings after a step, `#{binary() => number()}` |
+| `api_command(Id, Json, Status)` | a command from its agent through the device API, other than `safe_hold` and `resume`: `{command, Type, Payload}`, `{reply, Code, Body}` or `{error, Message}` |
+
+eSE adds to the profile:
+- the device API (`eagent_device_api` = base URL; the domain serves `ese_device_api:handle/4` there), with write
+  access and the owner who approves (`eagent_owner_name`, default "operator");
+- eagent's monitor (`eagent_analyze`);
+- the instructions around the domain's text.
+
 ## Starting eSE
 
 `ese` is a library application. The domain's application sets eSE's `entity` and `safety_rules` and starts `ese_sup`
@@ -87,3 +108,5 @@ events are not kept.
 | `goal_timeout_ms` | a goal's time at the top; lower levels give up first | 60000 |
 | `metrics`, `metrics_*` | eSE's metrics sampler | on |
 | `model_*` | the model budget and backend (`ese_model`) | |
+| `agent` | the domain's `ese_agent` module | none: light owners only |
+| `eagent_owners`, `eagent_device_api`, `eagent_owner_name`, `eagent_analyze` | eagent owners: on, the device API's base URL, the approving owner, model analysis of alerts | off, none, "operator", true |

@@ -172,6 +172,8 @@ handle_cast({advance, To, Epoch, From, Ref}, O) ->
     ese_metrics:observe(advance_us, erlang:monotonic_time(microsecond) - T0),
     From ! {advanced, Ref, self(), Outcome},
     report(O1),
+    %% with eagent owners, its readings to its owner agent
+    ok = ese_eagent:record_readings(ctx(O1), O1#o.d),
     %% idle until the next step: hibernating compacts the heap the physics
     %% left garbage in (without it an owner grows to ~32 KB in a simulation)
     {noreply, O1, hibernate};

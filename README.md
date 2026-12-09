@@ -15,9 +15,9 @@ where its domain is simulated satellites. The measurements, with their limits, a
 - up to 1,000,000 light owners on one node;
 - full eagent owners for up to 20,000 satellites.
 
-This repository is the engine alone, for other kinds of entity. In 0.1.0 it holds the light owner. The eagent
-owner is still part of the satellite domain there (`swarm_eagent`); moving its generic part into eSE is the next
-step.
+This repository is the engine alone, for other kinds of entity. Both kinds of owner are in it: the light owner
+since 0.1.0, and the eagent owner since 0.2.0. In satellite-swarm-eagents, satellites use eSE's eagent owner with
+their own profile, readings and commands.
 
 ## What every entity gets
 
@@ -38,15 +38,24 @@ step.
 - **Managers** (`ese_mgr`):
   - goals go down with a fan-out limit and are answered once per entity;
   - aggregates come up, and incidents open with an analysis.
+- **A full eagent owner, when the domain wants one** (`ese_eagent`, `ese_device_api`):
+  - eSE registers the entity's owner agent in eagent: the domain's profile part, the device API with write access
+    and the owner who approves its commands, eagent's monitor, and its cluster as a dependency;
+  - group agents (a cluster, a formation) that members depend on;
+  - the entity's readings into eagent after every step, and a count of what eagent refuses;
+  - the device API's logic (status, safe hold, resume, the domain's commands), for the domain to serve over
+    HTTP. A command reaches the entity only after its owner approves it in eagent, and the Safety Validator
+    still decides.
 - **Procedures** (`ese_procedures`): candidate → shadow → canary → active, with approvals and evidence.
 - **A model budget** (`ese_model`): every model call within a budget, with a path that needs no model.
 - **Plus:** the event log (`ese_events`) and metrics (`ese_metrics`).
 
 ## Using it
 
-A domain implements two behaviours:
+A domain implements two behaviours, and a third for eagent owners:
 - `ese_entity`: what an entity is: its state, a step, its limits, its actuations, what safe hold stops.
 - `ese_rules`: what its actuations are checked against.
+- `ese_agent` (optional): its eagent owner's profile part, its readings, and its commands through the device API.
 
 Its application then starts eSE under its own tree:
 
@@ -54,6 +63,7 @@ Its application then starts eSE under its own tree:
 start(_Type, _Args) ->
     application:set_env(ese, entity, my_entity),
     application:set_env(ese, safety_rules, my_rules),
+    application:set_env(ese, agent, my_entity),        %% optional: eagent owners
     ese_sup:start_link().
 ```
 

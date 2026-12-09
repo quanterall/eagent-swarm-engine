@@ -3,13 +3,16 @@
 %% with fuel. Its one actuation is a push (a change of velocity, costing fuel
 %% in proportion); it moves at its velocity between steps; low fuel is an
 %% alert, negative fuel or a non-finite position is not valid. Its procedure,
-%% "hold-position", pushes it back towards the goal's position.
+%% "hold-position", pushes it back towards the goal's position. As an
+%% ese_agent it gives its eagent owner a profile, readings and a "push" command.
 -module(ese_test_entity).
 -behaviour(ese_entity).
+-behaviour(ese_agent).
 
 -export([init/1, telemetry/2, fault/2, limits/1, severity/1, valid/1, actions/0, validator_state/1,
          start_action/5, hold/1, advance/3, step_actions/2, report/2, summary/1, physics_state/1,
          limit_defaults/0, aggregate0/0, aggregate_merge/2, cluster_goal/2, procedures/0, plural/0]).
+-export([profile/1, readings/2, api_command/3]).
 
 -define(S, 1.0e9).
 
@@ -73,3 +76,19 @@ procedures() ->
        status => active, approvals => [#{by => <<"installation">>, scripted => true, for => active}], previous => none}].
 
 plural() -> "points".
+
+%% -- ese_agent --------------------------------------------------------------------
+
+profile(#{id := Id}) ->
+    #{owner_of => [<<"test point ">>, Id], name => <<"Point ", Id/binary>>, description => <<"A point on a line.">>,
+      metrics => [#{<<"name">> => <<"fuel">>, <<"unit">> => <<"kg">>, <<"description">> => <<"fuel left">>,
+                    <<"min">> => maps:get(fuel_min, ese_limits:get())}],
+      manual => <<"\n\nPOST /commands {\"type\": \"push\", \"dv\": n}.">>,
+      depends_on => [<<"line">>]}.
+
+readings(_Ctx, #{x := X, fuel := F}) -> #{<<"x">> => X, <<"fuel">> => F}.
+
+api_command(_Id, #{<<"type">> := <<"push">>, <<"dv">> := Dv}, _Status) when is_number(Dv) ->
+    {command, push, #{dv => float(Dv)}};
+api_command(_Id, #{<<"type">> := <<"ping">>}, _Status) -> {reply, 200, #{pong => true}};
+api_command(_, _, _) -> {error, <<"type must be safe_hold, resume, push with dv, or ping">>}.

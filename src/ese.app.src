@@ -1,6 +1,6 @@
 {application, ese,
  [{description, "eSE, the eagent Swarm Engine: owners of many entities (light processes and full eagents), their managers and one simulation clock"},
-  {vsn, "0.1.0"},
+  {vsn, "0.2.0"},
   {registered, []},
   {applications, [kernel, stdlib, crypto]},
   %% a library: the domain's application starts ese_sup under its own tree (ese_sup:start_link/0);
