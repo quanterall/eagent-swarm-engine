@@ -54,6 +54,10 @@ init(N) ->
                              false -> self() ! {restart, Id}, Acc
                          end
                      end, #{}, ese:members(N)),
+    %% after the whole node started again (app env restore_on_start, with a durable
+    %% store): every owner the store holds and nobody runs, started from its snapshot
+    _ = [self() ! {restart, Id} || application:get_env(ese, restore_on_start, false), ese_store:durable(),
+                                   Id <- ese_store:ids(N), not ets:member(ese:members(N), Id)],
     {ok, #{n => N, mons => Mons, history => #{}, restarts => 0}}.
 
 handle_call({start, #{id := Id} = Spec}, _From, S) ->

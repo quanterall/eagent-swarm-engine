@@ -17,6 +17,7 @@ engine_test_() ->
       fun a_goal_reaches_every_entity_once/0,
       fun aggregates_reach_the_manager/0,
       fun a_procedure_acts_through_the_validator/0,
+      fun a_refused_procedure_action_reaches_the_entity/0,
       fun deferred_until_fresh_telemetry/0,
       fun an_eagent_owners_profile/0,
       fun readings_reach_the_owner_agent/0,
@@ -153,6 +154,15 @@ a_procedure_acts_through_the_validator() ->
     persistent_term:erase({ese_events, seq}),
     Holder ! stop.
 
+a_refused_procedure_action_reaches_the_entity() ->
+    application:set_env(ese, safety_policy, #{max_dv => 0.4}),
+    ese_safety:load_policy(),
+    P = start(<<"r">>, #{x => 0.0}),
+    {accepted, _} = cmd(P, <<"goal">>, set_goal, #{goal_type => hold_position, x => 10.0}),
+    clock(1),
+    {ok, _} = ese_clock:step(1),
+    #{v := +0.0, pushes := 0, rejected := {push, [dv_too_large]}} = status(P).
+
 deferred_until_fresh_telemetry() ->
     application:set_env(ese, safety_policy, #{telemetry_max_age_s => 60}),
     ese_safety:load_policy(),
@@ -220,3 +230,36 @@ the_device_api() ->
 
 wait(_, 0) -> error(timeout);
 wait(F, N) -> case F() of true -> ok; false -> receive after 20 -> wait(F, N - 1) end end.
+
+%% With a durable store and restore_on_start, a node started again brings back
+%% every entity the store holds, at its last committed version.
+restore_on_start_test() ->
+    Dir = filename:join("/tmp", "ese-restore-" ++ integer_to_list(erlang:unique_integer([positive]))),
+    application:set_env(ese, store_dir, Dir),
+    application:set_env(ese, restore_on_start, true),
+    try
+        Sup1 = setup(),
+        Ids = [<<"s1">>, <<"s2">>, <<"s3">>],
+        _ = [start(Id, #{x => 1.0}) || Id <- Ids],
+        {accepted, _} = cmd(ese:whereis(<<"s2">>), <<"k">>, push, #{dv => 0.25}),
+        #{state_version := V2} = status(ese:whereis(<<"s2">>)),
+        cleanup(Sup1),
+        Sup2 = setup(),
+        Back = wait_for(fun() -> [ese:whereis(Id) || Id <- Ids] end, 50),
+        ?assert(lists:all(fun is_pid/1, Back)),
+        #{v := 0.25, pushes := 1, state_version := V2} = status(ese:whereis(<<"s2">>)),
+        cleanup(Sup2)
+    after
+        application:unset_env(ese, store_dir),
+        application:unset_env(ese, restore_on_start),
+        os:cmd("rm -rf " ++ Dir)
+    end.
+
+wait_for(F, 0) -> F();
+wait_for(F, N) ->
+    R = F(),
+    case lists:all(fun is_pid/1, R) of
+        true -> R;
+        false -> timer:sleep(20), wait_for(F, N - 1)
+    end.
+

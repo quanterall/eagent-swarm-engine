@@ -19,7 +19,7 @@
 %% The table is opened by the partition's keeper (ese_keeper).
 -module(ese_store).
 
--export([open/1, close/1, put/3, snapshot/1, outcome/2, prune/2, durable/0, delete/1]).
+-export([open/1, close/1, put/3, snapshot/1, outcome/2, prune/2, durable/0, delete/1, ids/1]).
 
 name(N) -> ese:store_table(N).
 
@@ -73,6 +73,14 @@ delete(SatId) ->
     case durable() of
         true -> dets:delete(T, {snap, SatId}), dets:select_delete(T, Spec), ok;
         false -> ets:delete(T, {snap, SatId}), ets:select_delete(T, Spec), ok
+    end.
+
+%% The ids of the entities with a snapshot in partition N.
+ids(N) ->
+    Spec = [{{{snap, '$1'}, '_'}, [], ['$1']}],
+    case durable() of
+        true -> dets:select(name(N), Spec);
+        false -> ets:select(name(N), Spec)
     end.
 
 %% Forget outcomes whose deadline is before NowNs.

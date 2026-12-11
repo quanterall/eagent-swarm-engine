@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+Two additions for domains beyond the satellites, from the first one: L2's development flow (devteams `l2ese`), whose
+goals and tasks are eSE entities. Both are opt-in; satellites behave as before.
+- **`restore_on_start`** (app env, with a durable `store_dir`): when the node starts again, each keeper brings back
+  the owners its partition's store holds, from their snapshots (before, an owner came back after its own crash, but
+  not after the node's). New: `ese_store:ids/1`.
+- **`action_rejected/4`** (an optional `ese_entity` callback): an action that an entity's procedure proposed and the
+  Safety Validator refused is told to the domain, with the reasons, which may change its state on it (committed as a
+  new version). Before, only the procedure registry heard, and the entity proposed it again at every step.
+- **Tests:** 15, two new.
+
 ## 0.2.0
 
 - **Full eagent owners for any entity:** the generic part of satellite-swarm-eagents' eagent owner moves into eSE.

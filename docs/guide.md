@@ -36,6 +36,7 @@ The owner keeps the domain's state as an opaque term `D`. `Ctx` is
 | `cluster_goal(Goal, Latest)` | a goal as a cluster passes it to its entities, given the cluster's latest aggregate |
 | `procedures()` | the procedures installed active at start, when no version of them exists |
 | `plural()` | what its entities are called, in texts ("satellites") |
+| `action_rejected(Ctx, Action, Reasons, D)` | optional: one of its procedure's actions the Safety Validator refused, and why; its state after it (committed as a new version) |
 
 The commands every entity understands without the domain: `set_goal` (the objective `step_actions/2` sees),
 `safe_hold` and `resume`.
@@ -101,6 +102,7 @@ events are not kept.
 | `entity`, `safety_rules` | the domain's modules | none: required |
 | `partitions` | owners are spread over this many partitions (supervisor, stepper, store, validator shard each) | 64 |
 | `store_dir` | the owners' store on disk | in memory |
+| `restore_on_start` | with `store_dir`: when the node starts, bring back every entity the store holds | false |
 | `snapshot_interval_s` | simulation time between an owner's snapshots | 300 |
 | `step_timeout_ms` | how long a step waits for a partition | 30000 |
 | `command_horizon_s` | how far ahead a command's deadline may be | 3600 |

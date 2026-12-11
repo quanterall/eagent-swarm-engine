@@ -33,6 +33,9 @@
 %%   cluster_goal(Goal, Latest)  a goal as a cluster passes it to its entities, given the cluster's latest
 %%                               aggregate (undefined before the first)
 %%   procedures()                the procedures installed active at start, when no version of them exists
+%%   action_rejected(Ctx, Action, ReasonCodes, D)
+%%                               optional: one of its step_actions the Safety Validator refused, and why;
+%%                               the domain's state after it (the owner commits it as a new version)
 %%   plural()                    what its entities are called, for texts ("satellites")
 %%
 %% The domain is the application's `entity` (module/0).
@@ -67,6 +70,8 @@
 -callback cluster_goal(Goal :: map(), Latest :: undefined | map()) -> map().
 -callback procedures() -> [map()].
 -callback plural() -> string().
+-callback action_rejected(ctx(), Action :: map(), ReasonCodes :: [atom()], d()) -> d().
+-optional_callbacks([action_rejected/4]).
 
 %% The domain module of this node's entities: the app env `entity`, which the
 %% domain's application sets (an engine without a domain has nothing to own).

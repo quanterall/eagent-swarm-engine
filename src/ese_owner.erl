@@ -298,7 +298,19 @@ execute(#{procedure := Id, version := V, key := Key, type := Type, payload := P}
             O1;
         {rejected, #{reason_codes := Rs}, O1} ->
             ese_procedures:report(Id, V, {rejected, Rs}, Ctx),
-            O1
+            rejected(A, Rs, O1)
+    end.
+
+%% A proposed action the Safety Validator refused, told to the domain when it
+%% wants to know (the optional action_rejected/4): it may change its state on it,
+%% as a version of its own.
+rejected(A, Rs, #o{mod = Mod, d = D} = O) ->
+    case erlang:function_exported(Mod, action_rejected, 4) of
+        true ->
+            O1 = evaluate(O#o{d = Mod:action_rejected(ctx(O), A, Rs, D), version = O#o.version + 1}),
+            ok = store(O1, undefined),
+            O1;
+        false -> O
     end.
 
 %% A snapshot every snapshot_interval_s of simulation time (default 300 s): a
