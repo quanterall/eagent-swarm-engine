@@ -14,6 +14,7 @@
          limit_defaults/0, aggregate0/0, aggregate_merge/2, cluster_goal/2, procedures/0, plural/0,
          action_rejected/4]).
 -export([profile/1, readings/2, api_command/3]).
+-export([incident_prompt/2, incident_rules/1]).
 
 -define(S, 1.0e9).
 
@@ -80,6 +81,12 @@ procedures() ->
        status => active, approvals => [#{by => <<"installation">>, scripted => true, for => active}], previous => none}].
 
 plural() -> "points".
+
+%% The incident's words, the domain's own (optional callbacks)
+incident_prompt(Mgr, #{n := N, degraded := D}) ->
+    iolist_to_binary(io_lib:format("incident in ~s, ~p of ~p points with alerts", [Mgr, D, N])).
+incident_rules(#{n := N, degraded := D}) ->
+    iolist_to_binary(io_lib:format("rules: ~p degraded of ~p", [D, N])).
 
 %% -- ese_agent --------------------------------------------------------------------
 

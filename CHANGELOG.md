@@ -1,6 +1,17 @@
 # Changelog
 
-## 0.5.0
+## 0.6.0
+
+Two things a domain could not choose before, both kept generic (the satellites' behaviour is unchanged):
+- **The domain's own model** (`model_backend => {module, M}`): the gate calls `M:model_call(Request)` for each call
+  it lets through, in a worker of its own, with the request's level in it; the domain decides which model and how
+  (eagent, a gateway, a local server). A crash takes the no-model path (`model_failed`). Until now the gate had only
+  its fake model.
+- **The incident's words** (optional entity callbacks): a cluster manager whose aggregate first shows degraded or
+  held entities asks `incident_prompt(MgrId, Agg)` for what to ask the model, and `incident_rules(Agg)` for the
+  no-model path's analysis. Without them the texts are as before (written for entities that actuate).
+
+
 
 **eSE is domain-agnostic again: the commerce domain is in its own repository,
 [commerce-swarm-eagents](https://github.com/averato/commerce-swarm-eagents).** The engine knows entities, owners,

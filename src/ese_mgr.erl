@@ -314,12 +314,20 @@ report(T, #{sums := Sums, expected := E} = S) ->
 incident(T, #{degraded := D, safe_hold := H} = Agg, #{level := cluster, id := Id, incident := undefined} = S)
   when D + H > 0 ->
     IncId = iolist_to_binary([Id, "/", integer_to_binary(T)]),
-    Prompt = iolist_to_binary(io_lib:format(
-        "Cluster ~s at simulation time ~p s: ~p of ~p ~s degraded, ~p in safe hold. Alerts: ~0p. "
-        "What is the likely cause and what should the cluster do?",
-        [Id, T div 1_000_000_000, D, maps:get(n, Agg), (ese_entity:module()):plural(), H, maps:get(alert_kinds, Agg)])),
+    Mod = ese_entity:module(),
+    Prompt = case domain_has(Mod, incident_prompt, 2) of
+        true -> Mod:incident_prompt(Id, Agg#{sim_ns => T});
+        false -> iolist_to_binary(io_lib:format(
+                     "Cluster ~s at simulation time ~p s: ~p of ~p ~s degraded, ~p in safe hold. Alerts: ~0p. "
+                     "What is the likely cause and what should the cluster do?",
+                     [Id, T div 1_000_000_000, D, maps:get(n, Agg), Mod:plural(), H, maps:get(alert_kinds, Agg)]))
+    end,
+    NoModel = case domain_has(Mod, incident_rules, 1) of
+        true -> Mod:incident_rules(Agg);
+        false -> rule_analysis(Agg)
+    end,
     ese_model:ask(cluster, #{key => IncId, prompt => Prompt, sim_ns => T, deadline_ms => 60_000},
-                    rule_analysis(Agg), self(), {incident, IncId}),
+                    NoModel, self(), {incident, IncId}),
     S#{incident := #{id => IncId, opened_sim_ns => T, degraded => D, safe_hold => H, analysis => pending,
                      opened_ms => wall_ms()},
        incidents := maps:get(incidents, S) + 1};
@@ -327,7 +335,11 @@ incident(T, #{degraded := 0, safe_hold := 0}, #{level := cluster, incident := #{
     S#{incident := undefined, last_incident := I#{closed_sim_ns => T}};
 incident(_T, _Agg, S) -> S.
 
-%% The no-model path (MOD-001): what the rules alone say.
+domain_has(Mod, F, A) ->
+    _ = code:ensure_loaded(Mod),
+    erlang:function_exported(Mod, F, A).
+
+%% The no-model path (MOD-001): what the rules alone say, unless the domain says it (incident_rules/1).
 rule_analysis(#{alert_kinds := K, degraded := D, safe_hold := H}) ->
     Worst = case lists:reverse(lists:keysort(2, maps:to_list(K))) of
         [{A, N} | _] -> io_lib:format("most common alert ~s (~p)", [A, N]);

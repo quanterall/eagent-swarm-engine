@@ -4,6 +4,7 @@
 %% managers and procedures.
 -module(ese_test).
 -include_lib("eunit/include/eunit.hrl").
+-export([model_call/1]).
 
 -define(S, 1_000_000_000).
 
@@ -21,7 +22,9 @@ engine_test_() ->
       fun deferred_until_fresh_telemetry/0,
       fun an_eagent_owners_profile/0,
       fun readings_reach_the_owner_agent/0,
-      fun the_device_api/0]}.
+      fun the_device_api/0,
+      fun an_incident_asks_the_domains_model/0,
+      fun a_failed_model_gives_the_domains_rules/0]}.
 
 not_configured_test() ->
     application:unset_env(ese, entity),
@@ -43,7 +46,7 @@ cleanup(Sup) ->
     exit(Sup, shutdown),
     receive {'DOWN', Ref, _, _, _} -> ok end,
     [application:unset_env(ese, K) || K <- [entity, safety_rules, partitions, metrics, safety_policy, agent,
-                                            eagent_owners, eagent_device_api, eagent_owner_name]],
+                                            eagent_owners, eagent_device_api, eagent_owner_name, model_backend]],
     catch ets:delete(ese_test_eagent),
     persistent_term:erase({ese_safety, policy}).
 
@@ -227,6 +230,34 @@ the_device_api() ->
     {200, #{status := accepted}} = ese_device_api:handle(<<"POST">>, <<"api">>, <<"commands">>, <<"{\"type\": \"safe_hold\"}">>),
     {200, #{lifecycle := safe_hold}} = ese_device_api:handle(<<"GET">>, <<"api">>, <<"status">>, <<>>),
     {404, #{error := unknown_entity}} = ese_device_api:handle(<<"GET">>, <<"nobody">>, <<"status">>, <<>>).
+
+%% A cluster manager whose aggregate shows a degraded entity opens one incident and asks
+%% the model through the gate: with the domain's own prompt (incident_prompt/2) and the
+%% domain's own model ({module, M}: M:model_call/1).
+an_incident_asks_the_domains_model() ->
+    incident_with({module, ?MODULE}, <<"ci">>),
+    #{incident := #{analysis := A, path := model}} = ese_mgr:info(<<"ci">>),
+    ?assertEqual(<<"test model: incident in ci, 1 of 3 points with alerts">>, A).
+
+%% A model that fails: the no-model path, in the domain's words (incident_rules/1).
+a_failed_model_gives_the_domains_rules() ->
+    incident_with({module, ese_test_no_such_model}, <<"cj">>),
+    #{incident := #{analysis := A, path := no_model, reason := model_failed}} = ese_mgr:info(<<"cj">>),
+    ?assertEqual(<<"rules: 1 degraded of 3">>, A).
+
+incident_with(Backend, Mgr) ->
+    application:set_env(ese, model_backend, Backend),
+    ok = supervisor:terminate_child(ese_sup, ese_model),
+    {ok, _} = supervisor:restart_child(ese_sup, ese_model),
+    Ids = [<<Mgr/binary, (integer_to_binary(I))/binary>> || I <- lists:seq(1, 3)],
+    Ps = [start(Id, #{cluster_mgr => Mgr, manager_epoch => 1}) || Id <- Ids],
+    {ok, _} = ese_mgr_sup:start_mgr(#{id => Mgr, level => cluster, children => Ids, child_kind => entity, epoch => 1}),
+    ok = gen_server:call(hd(Ps), {fault, break}),
+    clock(10),
+    {ok, _} = ese_clock:step(1),
+    wait(fun() -> case ese_mgr:info(Mgr) of #{incident := #{analysis := A}} -> A =/= pending; _ -> false end end, 250).
+
+model_call(#{prompt := P, level := cluster}) -> {<<"test model: ", P/binary>>, <<"test-model-1">>}.
 
 wait(_, 0) -> error(timeout);
 wait(F, N) -> case F() of true -> ok; false -> receive after 20 -> wait(F, N - 1) end end.

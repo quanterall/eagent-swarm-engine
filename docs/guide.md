@@ -37,6 +37,8 @@ The owner keeps the domain's state as an opaque term `D`. `Ctx` is
 | `procedures()` | the procedures installed active at start, when no version of them exists |
 | `plural()` | what its entities are called, in texts ("satellites") |
 | `action_rejected(Ctx, Action, Reasons, D)` | optional: one of its procedure's actions the Safety Validator refused, and why; its state after it (committed as a new version) |
+| `incident_prompt(MgrId, Agg)` | optional: what its cluster manager asks the model when the aggregate first shows degraded or held entities (`Agg`: the counts, the domain's fields, `sim_ns`) |
+| `incident_rules(Agg)` | optional: the no-model path's analysis of that aggregate |
 | `validator_state(Type, Payload, D)` | optional: what this actuation is decided on, when less than `validator_state/1` will do (the facts it needs, not a whole collection copied into every decision) |
 | `validator_route()` | optional: `cluster` (default: a cluster's actuations are decided by one validator shard) or `entity` (each entity's by its own: for entities that decide nothing together) |
 | `unversioned_actions()` | optional: those of its `actions()` that commute (taking items from a stock), which a command may name without an `expected_state_version`; each is decided at the owner's current version |
@@ -116,7 +118,7 @@ events are not kept.
 | `limits`, `safety_policy` | overrides of the domain's limits and policy | |
 | `goal_timeout_ms` | a goal's time at the top; lower levels give up first | 60000 |
 | `metrics`, `metrics_*` | eSE's metrics sampler | on |
-| `model_*` | the model budget and backend (`ese_model`) | |
+| `model_*` | the model budget per level (`model_budget`) and the model: `model_backend` `{fake, DelayMs}`, or `{module, M}`, the domain's own (`M:model_call(Request) -> {Answer, ModelName}`; a crash takes the no-model path) | `{fake, 1000}` |
 | `agent` | the domain's `ese_agent` module | none: light owners only |
 | `eagent_owners`, `eagent_device_api`, `eagent_owner_name`, `eagent_analyze` | eagent owners: on, the device API's base URL, the approving owner, model analysis of alerts | off, none, "operator", true |
 

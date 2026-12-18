@@ -33,6 +33,9 @@
 %%   cluster_goal(Goal, Latest)  a goal as a cluster passes it to its entities, given the cluster's latest
 %%                               aggregate (undefined before the first)
 %%   procedures()                the procedures installed active at start, when no version of them exists
+%%   incident_prompt(MgrId, Agg)  optional: what a cluster manager asks the model when its aggregate
+%%                               first shows degraded or held entities (default: a text about them)
+%%   incident_rules(Agg)         optional: the no-model path's analysis of that aggregate
 %%   action_rejected(Ctx, Action, ReasonCodes, D)
 %%                               optional: one of its step_actions the Safety Validator refused, and why;
 %%                               the domain's state after it (the owner commits it as a new version)
@@ -84,7 +87,10 @@
 -callback unversioned_actions() -> [atom()].
 -callback validator_state(Type :: atom(), Payload :: map(), d()) -> map().
 -callback validator_route() -> cluster | entity.
--optional_callbacks([action_rejected/4, unversioned_actions/0, validator_state/3, validator_route/0]).
+-callback incident_prompt(MgrId :: binary(), Agg :: map()) -> binary().
+-callback incident_rules(Agg :: map()) -> binary().
+-optional_callbacks([action_rejected/4, unversioned_actions/0, validator_state/3, validator_route/0,
+                     incident_prompt/2, incident_rules/1]).
 
 %% The domain module of this node's entities: the app env `entity`, which the
 %% domain's application sets (an engine without a domain has nothing to own).

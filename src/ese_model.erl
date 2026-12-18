@@ -26,6 +26,9 @@
 %% The model itself is the app env model_backend:
 %%   {fake, DelayMs}   answers after DelayMs with a text derived from the
 %%                     request (tests and benchmarks, never a real model)
+%%   {module, M}       the domain's own model: M:model_call(Request) -> {Answer, ModelName},
+%%                     Request #{key, prompt, sim_ns, level, ...}, run in a worker of its own;
+%%                     a crash is the no-model path (model_failed)
 -module(ese_model).
 -behaviour(gen_server).
 
@@ -147,7 +150,7 @@ run(Level, S) ->
                         false ->
                             Self = self(),
                             Backend = maps:get(backend, S1),
-                            Pid = spawn_link(fun() -> {A, M} = call(Backend, Req), Self ! {answer, self(), A, M} end),
+                            Pid = spawn_link(fun() -> {A, M} = call(Backend, Req#{level => Level}), Self ! {answer, self(), A, M} end),
                             S2 = put_level(Level, (level(Level, S1))#{running := map_get(running, L) + 1}, S1),
                             run(Level, S2#{workers := (maps:get(workers, S2))#{Pid => {Level, Job}}})
                     end
@@ -158,6 +161,9 @@ free(Level, S) ->
     L = level(Level, S),
     put_level(Level, L#{running := max(0, map_get(running, L) - 1)}, S).
 
+call({module, M}, Req) ->
+    {Answer, Model} = M:model_call(Req),
+    {Answer, Model};
 call({fake, Delay}, #{prompt := P}) ->
     timer:sleep(Delay),
     H = binary:encode_hex(crypto:hash(sha256, P), lowercase),
