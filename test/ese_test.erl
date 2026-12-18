@@ -263,3 +263,34 @@ wait_for(F, N) ->
         false -> timer:sleep(20), wait_for(F, N - 1)
     end.
 
+
+%% The store as a write-ahead log (store_backend wal): a node started again brings back
+%% every entity at its last committed version, its commands' outcomes with it; and the
+%% same after the log was compacted many times over (wal_compact_records small).
+wal_store_test_() ->
+    {timeout, 60, [fun() -> wal_restart(200_000) end, fun() -> wal_restart(5) end]}.
+
+wal_restart(Compact) ->
+    Dir = filename:join("/tmp", "ese-wal-" ++ integer_to_list(erlang:unique_integer([positive]))),
+    [application:set_env(ese, K, V) || {K, V} <- [{store_dir, Dir}, {restore_on_start, true},
+                                                   {store_backend, wal}, {wal_compact_records, Compact}]],
+    try
+        Sup1 = setup(),
+        Ids = [<<"w", (integer_to_binary(I))/binary>> || I <- lists:seq(1, 8)],
+        _ = [start(Id, #{x => 1.0}) || Id <- Ids],
+        [{accepted, _} = cmd(ese:whereis(<<"w2">>), <<"k", (integer_to_binary(I))/binary>>, push, #{dv => 0.25})
+         || I <- lists:seq(1, 6)],
+        #{state_version := V2, pushes := 6} = status(ese:whereis(<<"w2">>)),
+        true = filelib:is_file(filename:join(Dir, "partition-" ++ integer_to_list(ese:partition(<<"w2">>)) ++ ".wal")),
+        cleanup(Sup1),
+        Sup2 = setup(),
+        Back = wait_for(fun() -> [ese:whereis(Id) || Id <- Ids] end, 50),
+        ?assert(lists:all(fun is_pid/1, Back)),
+        #{pushes := 6, state_version := V2} = status(ese:whereis(<<"w2">>)),
+        %% a command's outcome came back with it: the same key again, its first outcome
+        {duplicate, _} = cmd(ese:whereis(<<"w2">>), <<"k3">>, push, #{dv => 0.25}),
+        cleanup(Sup2)
+    after
+        [application:unset_env(ese, K) || K <- [store_dir, restore_on_start, store_backend, wal_compact_records]],
+        os:cmd("rm -rf " ++ Dir)
+    end.

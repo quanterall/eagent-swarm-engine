@@ -36,13 +36,23 @@
 %%   action_rejected(Ctx, Action, ReasonCodes, D)
 %%                               optional: one of its step_actions the Safety Validator refused, and why;
 %%                               the domain's state after it (the owner commits it as a new version)
+%%   validator_state(Type, Payload, D)
+%%                               optional: what the Safety Validator decides this actuation on, when
+%%                               less than validator_state/1 will do (the facts this action needs, not a
+%%                               whole collection copied on every command)
+%%   validator_route()           optional: cluster (the default: a cluster's actuations are decided by one
+%%                               shard of the Safety Validator) or entity (each entity's by its own shard:
+%%                               for entities that decide nothing together)
+%%   unversioned_actions()       optional: the actions() a command may name without an expected_state_version,
+%%                               decided on the owner's current state (actions that commute, such as many callers
+%%                               each taking one from a shared count at once)
 %%   plural()                    what its entities are called, for texts ("satellites")
 %%
 %% The domain is the application's `entity` (module/0).
 %% Ctx is #{id, version, epoch, sim_ns, lifecycle, objective, cluster_mgr}.
 -module(ese_entity).
 
--export([module/0]).
+-export([module/0, unversioned/1]).
 
 -type d() :: term().
 -type ctx() :: #{id := binary(), version := non_neg_integer(), epoch := non_neg_integer(), sim_ns := integer(),
@@ -71,7 +81,10 @@
 -callback procedures() -> [map()].
 -callback plural() -> string().
 -callback action_rejected(ctx(), Action :: map(), ReasonCodes :: [atom()], d()) -> d().
--optional_callbacks([action_rejected/4]).
+-callback unversioned_actions() -> [atom()].
+-callback validator_state(Type :: atom(), Payload :: map(), d()) -> map().
+-callback validator_route() -> cluster | entity.
+-optional_callbacks([action_rejected/4, unversioned_actions/0, validator_state/3, validator_route/0]).
 
 %% The domain module of this node's entities: the app env `entity`, which the
 %% domain's application sets (an engine without a domain has nothing to own).
@@ -79,4 +92,11 @@ module() ->
     case application:get_env(ese, entity) of
         {ok, M} -> M;
         undefined -> error({ese_not_configured, entity})
+    end.
+
+%% The domain's unversioned_actions/0, or none.
+unversioned(Mod) ->
+    case erlang:function_exported(Mod, unversioned_actions, 0) of
+        true -> Mod:unversioned_actions();
+        false -> []
     end.

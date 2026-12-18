@@ -18,7 +18,7 @@ init([]) ->
     [ets:new(ese:members(N), [named_table, public, set, {write_concurrency, true}]) || N <- Ns],
     %% the partitions' stores when not on disk (ese_store), and the quarantine
     [ets:new(list_to_atom("ese_store_" ++ integer_to_list(N)), [named_table, public, set, {write_concurrency, true}])
-     || N <- Ns, not ese_store:durable()],
+     || N <- Ns, ese_store:in_memory()],
     _ = ets:new(ese_quarantine, [named_table, public, set]),
     _ = ets:new(ese_mgr_epochs, [named_table, public, set]),
     _ = ets:new(ese_mgr_goals, [named_table, public, set]),

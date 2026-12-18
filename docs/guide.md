@@ -37,9 +37,15 @@ The owner keeps the domain's state as an opaque term `D`. `Ctx` is
 | `procedures()` | the procedures installed active at start, when no version of them exists |
 | `plural()` | what its entities are called, in texts ("satellites") |
 | `action_rejected(Ctx, Action, Reasons, D)` | optional: one of its procedure's actions the Safety Validator refused, and why; its state after it (committed as a new version) |
+| `validator_state(Type, Payload, D)` | optional: what this actuation is decided on, when less than `validator_state/1` will do (the facts it needs, not a whole collection copied into every decision) |
+| `validator_route()` | optional: `cluster` (default: a cluster's actuations are decided by one validator shard) or `entity` (each entity's by its own: for entities that decide nothing together) |
+| `unversioned_actions()` | optional: those of its `actions()` that commute (taking items from a stock), which a command may name without an `expected_state_version`; each is decided at the owner's current version |
 
 The commands every entity understands without the domain: `set_goal` (the objective `step_actions/2` sees),
 `safe_hold` and `resume`.
+
+A command's outcome carries the Safety Validator's `figures` for an actuation, as its domain's `checks/4` gave them
+(what it was decided on: a seller's stock, the quantity it holds).
 
 ## `ese_rules`: what the Safety Validator checks
 
@@ -102,6 +108,7 @@ events are not kept.
 | `entity`, `safety_rules` | the domain's modules | none: required |
 | `partitions` | owners are spread over this many partitions (supervisor, stepper, store, validator shard each) | 64 |
 | `store_dir` | the owners' store on disk | in memory |
+| `store_backend` | with `store_dir`: `dets`, or `wal` (`ese_wal`: the partition's table in memory, each change appended to a log first, one group commit per partition; replayed at start, compacted past `wal_compact_records`, 200,000; `wal_sync` fsyncs each append) | dets |
 | `restore_on_start` | with `store_dir`: when the node starts, bring back every entity the store holds | false |
 | `snapshot_interval_s` | simulation time between an owner's snapshots | 300 |
 | `step_timeout_ms` | how long a step waits for a partition | 30000 |
@@ -112,3 +119,4 @@ events are not kept.
 | `model_*` | the model budget and backend (`ese_model`) | |
 | `agent` | the domain's `ese_agent` module | none: light owners only |
 | `eagent_owners`, `eagent_device_api`, `eagent_owner_name`, `eagent_analyze` | eagent owners: on, the device API's base URL, the approving owner, model analysis of alerts | off, none, "operator", true |
+

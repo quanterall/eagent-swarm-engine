@@ -135,8 +135,7 @@ handle_call({canary, Id, V, Cohort, Approval}, _From, S) ->
         ok -> case evidence_shadow(Id, V) of
                   ok -> transition(Id, V, [tested_in_simulation], canary, #{cohort => Cohort, approval => Approval});
                   E -> E
-              end;
-        E -> E
+              end
     end,
     {reply, Reply, S};
 handle_call({promote, Id, V, Approval}, _From, S) ->
@@ -152,8 +151,7 @@ handle_call({promote, Id, V, Approval}, _From, S) ->
                       end,
                       transition(Id, V, [canary], active, #{approval => Approval, previous => Prev});
                   E -> E
-              end;
-        E -> E
+              end
     end,
     {reply, Reply, S};
 handle_call({rollback, Id, Approval}, _From, S) ->

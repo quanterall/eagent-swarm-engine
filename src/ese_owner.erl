@@ -13,7 +13,9 @@
 %%     safe_hold (SAT-010).
 %%   - A command is accepted only for the current state_version, before its
 %%     deadline, from the current manager epoch, and not in safe_hold unless
-%%     it is essential (SAT-006). Its outcome and the resulting version are
+%%     it is essential (SAT-006); an action the domain declares commuting
+%%     (unversioned_actions/0) may come without a version, and is decided at
+%%     the current one. Its outcome and the resulting version are
 %%     recorded (SAT-007). A repeated idempotency key returns the first
 %%     outcome and repeats no effect (§14.5).
 %%
@@ -358,8 +360,13 @@ store(O, Cmd) ->
 
 decide(#{type := Type, source_epoch := Epoch, deadline_sim_ns := Deadline, command_id := Cmd} = Env, ReplyTo,
        #o{mod = Mod} = O) ->
-    %% a goal changes no physical state and may come without a version; an actuation may not
-    Expected = maps:get(expected_state_version, Env, undefined),
+    %% a goal changes no physical state and may come without a version; an actuation may not, unless
+    %% the domain says it commutes (unversioned_actions/0): it is then decided at the current version
+    Unversioned = not is_map_key(expected_state_version, Env) andalso lists:member(Type, ese_entity:unversioned(Mod)),
+    Expected = case Unversioned of
+        true -> O#o.version;
+        false -> maps:get(expected_state_version, Env, undefined)
+    end,
     Actions = Mod:actions(),
     Reasons = [R || {R, true} <- [
         {version_required, Expected =:= undefined andalso Type =/= set_goal},
@@ -376,7 +383,7 @@ decide(#{type := Type, source_epoch := Epoch, deadline_sim_ns := Deadline, comma
         [] ->
             case lists:member(Type, Actions) of
                 true ->
-                    validated(Env, ReplyTo, Base, O);
+                    validated(Env#{expected_state_version => Expected}, ReplyTo, Base, O);
                 false ->
                     O1 = effect(Type, maps:get(payload, Env, #{}), O#o{epoch = max(Epoch, O#o.epoch)}),
                     O2 = evaluate(O1#o{version = O#o.version + 1}),
@@ -414,13 +421,20 @@ effect(set_goal, P, O) -> O#o{objective = P}.
 validated(#{command_id := Cmd, type := Type, source_epoch := Epoch} = Env, ReplyTo, Base, O) ->
     Req = #{command_id => Cmd, sat_id => O#o.id, type => Type, payload => maps:get(payload, Env, #{}),
             expected_state_version => maps:get(expected_state_version, Env), source_epoch => Epoch,
-            deadline_sim_ns => maps:get(deadline_sim_ns, Env), state => snapshot(O)},
-    Key = case O#o.cluster_mgr of undefined -> O#o.id; M -> M end,
+            deadline_sim_ns => maps:get(deadline_sim_ns, Env),
+            state => snapshot(Type, maps:get(payload, Env, #{}), O)},
+    Key = case O#o.cluster_mgr of
+        undefined -> O#o.id;
+        M -> case erlang:function_exported(O#o.mod, validator_route, 0) andalso (O#o.mod):validator_route() of
+                 entity -> O#o.id;
+                 _ -> M
+             end
+    end,
     Verdict = try ese_safety_shard:validate(Key, Req)
               catch _:_ -> #{decision => rejected, reason_codes => [validator_unavailable], policy_version => null}
               end,
     Out = Base#{decision => maps:get(decision, Verdict), policy_version => maps:get(policy_version, Verdict),
-                reason_codes => maps:get(reason_codes, Verdict)},
+                reason_codes => maps:get(reason_codes, Verdict), figures => maps:get(figures, Verdict, #{})},
     case Verdict of
         #{decision := approved} ->
             O1 = start_action(Verdict, Type, maps:get(payload, Env), O#o{epoch = max(Epoch, O#o.epoch)}),
@@ -440,9 +454,14 @@ validated(#{command_id := Cmd, type := Type, source_epoch := Epoch} = Env, Reply
 start_action(#{decision := approved} = Verdict, Type, Payload, #o{mod = Mod, d = D} = O) ->
     O#o{d = Mod:start_action(Verdict, Type, Payload, ctx(O), D)}.
 
-%% What the validator decides on.
-snapshot(#o{mod = Mod, d = D} = O) ->
-    maps:merge(Mod:validator_state(D),
+%% What the validator decides on: the domain's state for this action (its optional
+%% validator_state/3), else its whole validator_state/1.
+snapshot(Type, Payload, #o{mod = Mod, d = D} = O) ->
+    Own = case erlang:function_exported(Mod, validator_state, 3) of
+        true -> Mod:validator_state(Type, Payload, D);
+        false -> Mod:validator_state(D)
+    end,
+    maps:merge(Own,
                #{version => O#o.version, epoch => O#o.epoch, lifecycle => O#o.lifecycle, sim_ns => O#o.sim_ns,
                  last_telemetry_ns => O#o.last_telemetry_ns}).
 

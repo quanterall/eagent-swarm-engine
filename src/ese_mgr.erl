@@ -28,6 +28,7 @@
 
 -export([start_link/1, set_goal/3, run_goal/3, summary/4, escalate/2, info/1, whereis/1, register/2]).
 -export([transfer/3]).
+-export([epoch/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -define(TAB, ese_managers).
@@ -84,6 +85,14 @@ register(Id, Pid) -> ets:insert(?TAB, {Id, Pid}), ok.
 
 pid(P) when is_pid(P) -> P;
 pid(Id) -> ?MODULE:whereis(Id).
+
+%% epoch(Id) -> integer(): the manager's current epoch (0 before it first starts); a command
+%% stamped with an earlier one is from an earlier life of the manager and is refused.
+epoch(Id) ->
+    case ets:lookup(ese_mgr_epochs, Id) of
+        [{_, E}] -> E;
+        [] -> 0
+    end.
 
 %% -- gen_server ---------------------------------------------------------------
 

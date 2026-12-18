@@ -15,8 +15,13 @@ where its domain is simulated satellites. The measurements, with their limits, a
 - up to 1,000,000 light owners on one node;
 - full eagent owners for up to 20,000 satellites.
 
-This repository is the engine alone, for other kinds of entity. Both kinds of owner are in it: the light owner
-since 0.1.0, and the eagent owner since 0.2.0. In satellite-swarm-eagents, satellites use eSE's eagent owner with
+This repository is the engine, and it is domain-agnostic: it knows entities, their owners, managers, rules and a
+clock, never what an entity is. Each domain is built on it in a repository of its own:
+- [satellite-swarm-eagents](https://github.com/quanterall/satellite-swarm-eagents): simulated satellites;
+- [commerce-swarm-eagents](https://github.com/averato/commerce-swarm-eagents): selling a product's stock at a
+  peak, over x402, A2A and the agentic-commerce protocols (in eSE itself in 0.4.0, its own repository since 0.5.0).
+
+Both kinds of owner are in the engine: the light owner since 0.1.0, and the eagent owner since 0.2.0. In satellite-swarm-eagents, satellites use eSE's eagent owner with
 their own profile, readings and commands.
 
 ## What every entity gets
@@ -80,7 +85,11 @@ Erlang/OTP 27 and rebar3.
 ```sh
 rebar3 compile
 tools/test.sh          # the tests; every run recorded in docs/results/tests.jsonl
+rebar3 xref            # calls to functions that do not exist (eagent's device modules ignored)
+rebar3 dialyzer        # types
 ```
+
+CI (`.github/workflows/ci.yml`) runs all four on every push and pull request.
 
 The requirement identifiers in the code's comments (SAT-001, SAFE-005, §12 …) refer to the specification
 satellite-swarm-eagents was built to; eSE keeps them so each rule can be traced.

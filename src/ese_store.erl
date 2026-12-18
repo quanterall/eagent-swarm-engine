@@ -19,13 +19,26 @@
 %% The table is opened by the partition's keeper (ese_keeper).
 -module(ese_store).
 
--export([open/1, close/1, put/3, snapshot/1, outcome/2, prune/2, durable/0, delete/1, ids/1]).
+-export([open/1, close/1, put/3, snapshot/1, outcome/2, prune/2, durable/0, delete/1, ids/1, in_memory/0]).
 
 name(N) -> ese:store_table(N).
 
 durable() -> application:get_env(ese, store_dir, undefined) =/= undefined.
 
+%% the durable store's backend: dets (the default) or wal (ese_wal: the table in memory,
+%% every change appended to a log first, a group commit per partition)
+wal() -> durable() andalso application:get_env(ese, store_backend, dets) =:= wal.
+
+%% whether the partitions' tables are ETS (in memory, or wal's): ese_sup creates them
+in_memory() -> not durable() orelse wal().
+
 open(N) ->
+    case wal() of
+        true -> {ok, _} = ese_wal:start_link(N, name(N)), ok;
+        false -> open_dets(N)
+    end.
+
+open_dets(N) ->
     case application:get_env(ese, store_dir) of
         {ok, Dir} ->
             File = filename:join(Dir, "partition-" ++ integer_to_list(N) ++ ".dets"),
@@ -37,9 +50,10 @@ open(N) ->
     end.
 
 close(N) ->
-    case durable() of
-        true -> dets:close(name(N));
-        false -> ok
+    case {wal(), durable()} of
+        {true, _} -> ese_wal:stop(N);
+        {_, true} -> dets:close(name(N));
+        _ -> ok
     end.
 
 %% Snapshot: the owner's state map; Cmd: undefined | {Key, Outcome, DeadlineNs}.
@@ -49,9 +63,10 @@ put(SatId, Snapshot, Cmd) ->
                                            undefined -> [];
                                            {Key, Outcome, Dl} -> [{{cmd, SatId, Key}, Outcome, Dl}]
                                        end],
-    case durable() of
-        true -> ok = dets:insert(T, Objs);
-        false -> true = ets:insert(T, Objs), ok
+    case {wal(), durable()} of
+        {true, _} -> ese_wal:append(ese:partition(SatId), {put, Objs});
+        {_, true} -> ok = dets:insert(T, Objs);
+        _ -> true = ets:insert(T, Objs), ok
     end.
 
 snapshot(SatId) ->
@@ -70,15 +85,19 @@ outcome(SatId, Key) ->
 delete(SatId) ->
     T = name(ese:partition(SatId)),
     Spec = [{{{cmd, SatId, '_'}, '_', '_'}, [], [true]}],
-    case durable() of
-        true -> dets:delete(T, {snap, SatId}), dets:select_delete(T, Spec), ok;
-        false -> ets:delete(T, {snap, SatId}), ets:select_delete(T, Spec), ok
+    case {wal(), durable()} of
+        {true, _} ->
+            Keys = [{snap, SatId} | [K || [K] <- ets:match(T, {'$1', '_', '_'}), element(1, K) =:= cmd,
+                                         element(2, K) =:= SatId]],
+            ese_wal:append(ese:partition(SatId), {delete, Keys});
+        {_, true} -> dets:delete(T, {snap, SatId}), dets:select_delete(T, Spec), ok;
+        _ -> ets:delete(T, {snap, SatId}), ets:select_delete(T, Spec), ok
     end.
 
 %% The ids of the entities with a snapshot in partition N.
 ids(N) ->
     Spec = [{{{snap, '$1'}, '_'}, [], ['$1']}],
-    case durable() of
+    case durable() andalso not wal() of
         true -> dets:select(name(N), Spec);
         false -> ets:select(name(N), Spec)
     end.
@@ -86,14 +105,15 @@ ids(N) ->
 %% Forget outcomes whose deadline is before NowNs.
 prune(N, NowNs) ->
     Spec = [{{{cmd, '_', '_'}, '_', '$1'}, [{'<', '$1', NowNs}], [true]}],
-    case durable() of
-        true -> dets:select_delete(name(N), Spec);
-        false -> ets:select_delete(name(N), Spec)
+    case {wal(), durable()} of
+        {true, _} -> ese_wal:append(N, {prune, NowNs});
+        {_, true} -> dets:select_delete(name(N), Spec);
+        _ -> ets:select_delete(name(N), Spec)
     end.
 
 lookup(SatId, Key) ->
     T = name(ese:partition(SatId)),
-    case durable() of
+    case durable() andalso not wal() of
         true -> dets:lookup(T, Key);
         false -> ets:lookup(T, Key)
     end.
