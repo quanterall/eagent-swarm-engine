@@ -11,6 +11,9 @@
 %%                             manual       the entity's operating manual (iodata), given when the agent may
 %%                                          act on it through its API
 %%                             depends_on   owners it depends on besides its cluster's (optional)
+%%                             monitor      eAgent's monitor section, over eSE's defaults (every 1 min,
+%%                                          window 1 min, cooldown 10 min): the domain's own window, judge
+%%                                          or cooldown (optional; a security domain judges over a window)
 %%   readings(Ctx, D)        its readings after a step, #{binary() => number()}, into eagent's metrics
 %%   api_command(Id, Json, Status)
 %%                           a command from its agent through the device API (ese_device_api), other

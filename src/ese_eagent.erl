@@ -62,8 +62,11 @@ profile(#{id := Id} = Spec) ->
       <<"tools">> => [<<"device_metrics">>],
       <<"description">> => Desc,
       <<"metrics">> => Metrics,
-      <<"monitor">> => #{<<"every_minutes">> => 1, <<"window_minutes">> => 1, <<"cooldown_minutes">> => 10,
-                         <<"analyze">> => application:get_env(ese, eagent_analyze, true)},
+      %% eSE's defaults, under the domain's own (its profile part's monitor: the window, the
+      %% judge, the cooldown, as eAgent's monitor takes them)
+      <<"monitor">> => maps:merge(#{<<"every_minutes">> => 1, <<"window_minutes">> => 1, <<"cooldown_minutes">> => 10,
+                                    <<"analyze">> => application:get_env(ese, eagent_analyze, true)},
+                                  maps:get(monitor, P, #{})),
       <<"depends_on">> => case maps:get(cluster_mgr, Spec, undefined) of undefined -> []; C -> [C] end
                           ++ maps:get(depends_on, P, []),
       <<"instructions">> => iolist_to_binary(["You are the owner agent of ", Of,

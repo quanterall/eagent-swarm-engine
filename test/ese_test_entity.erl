@@ -95,7 +95,9 @@ profile(#{id := Id}) ->
       metrics => [#{<<"name">> => <<"fuel">>, <<"unit">> => <<"kg">>, <<"description">> => <<"fuel left">>,
                     <<"min">> => maps:get(fuel_min, ese_limits:get())}],
       manual => <<"\n\nPOST /commands {\"type\": \"push\", \"dv\": n}.">>,
-      depends_on => [<<"line">>]}.
+      depends_on => [<<"line">>],
+      %% a domain's own monitor settings, for one point (ese_test: over eSE's defaults)
+      monitor => case Id of <<"watched">> -> #{<<"window_minutes">> => 5, <<"judge">> => <<"window">>}; _ -> #{} end}.
 
 readings(_Ctx, #{x := X, fuel := F}) -> #{<<"x">> => X, <<"fuel">> => F}.
 

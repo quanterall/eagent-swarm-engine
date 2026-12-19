@@ -117,8 +117,9 @@ events are not kept.
 | `command_horizon_s` | how far ahead a command's deadline may be | 3600 |
 | `limits`, `safety_policy` | overrides of the domain's limits and policy | |
 | `goal_timeout_ms` | a goal's time at the top; lower levels give up first | 60000 |
+| `goal_timeout_factors` | each manager level's share of that time, the domain's levels (`#{Level => Factor}`); a level not named takes the whole | `#{cluster => 0.7}` |
 | `metrics`, `metrics_*` | eSE's metrics sampler | on |
-| `model_*` | the model budget per level (`model_budget`) and the model: `model_backend` `{fake, DelayMs}`, or `{module, M}`, the domain's own (`M:model_call(Request) -> {Answer, ModelName}`; a crash takes the no-model path) | `{fake, 1000}` |
+| `model_*` | the model budget per level (`model_budget`, `#{Level => #{per_sim_minute, concurrent, queue}}`: the levels are the domain's; eSE's defaults are `entity`, no model, and `cluster`, 60 a simulated minute, 4 at once, 200 waiting; a level not named has no budget) and the model: `model_backend` `{fake, DelayMs}`, or `{module, M}`, the domain's own (`M:model_call(Request) -> {Answer, ModelName}`; a crash takes the no-model path) | `{fake, 1000}` |
 | `agent` | the domain's `ese_agent` module | none: light owners only |
 | `eagent_owners`, `eagent_device_api`, `eagent_owner_name`, `eagent_analyze` | eagent owners: on, the device API's base URL, the approving owner, model analysis of alerts | off, none, "operator", true |
 

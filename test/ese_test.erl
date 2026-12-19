@@ -24,7 +24,8 @@ engine_test_() ->
       fun readings_reach_the_owner_agent/0,
       fun the_device_api/0,
       fun an_incident_asks_the_domains_model/0,
-      fun a_failed_model_gives_the_domains_rules/0]}.
+      fun a_failed_model_gives_the_domains_rules/0,
+      fun the_domains_budget_levels/0, fun the_domains_goal_timeouts/0]}.
 
 not_configured_test() ->
     application:unset_env(ese, entity),
@@ -201,7 +202,11 @@ an_eagent_owners_profile() ->
     ?assertMatch({_, _}, binary:match(I1, <<"POST /commands">>)),
     ok = ese_eagent:attach(#{id => <<"a1">>}),
     ok = ese_eagent:attach_group(<<"c1">>, #{name => <<"Cluster c1">>, description => <<"d">>, instructions => <<"i">>}),
-    [{_, #{<<"kind">> := <<"component">>}}] = ets:lookup(ese_test_eagent, {profile, <<"c1">>}).
+    [{_, #{<<"kind">> := <<"component">>}}] = ets:lookup(ese_test_eagent, {profile, <<"c1">>}),
+    %% eSE's monitor defaults, under the domain's own (its profile part's monitor)
+    #{<<"monitor">> := #{<<"every_minutes">> := 1, <<"cooldown_minutes">> := 10, <<"window_minutes">> := 1}} = P0,
+    #{<<"monitor">> := #{<<"every_minutes">> := 1, <<"cooldown_minutes">> := 10, <<"window_minutes">> := 5,
+                         <<"judge">> := <<"window">>}} = ese_eagent:profile(#{id => <<"watched">>}).
 
 readings_reach_the_owner_agent() ->
     eagent([{eagent_owners, true}]),
@@ -256,6 +261,34 @@ incident_with(Backend, Mgr) ->
     clock(10),
     {ok, _} = ese_clock:step(1),
     wait(fun() -> case ese_mgr:info(Mgr) of #{incident := #{analysis := A}} -> A =/= pending; _ -> false end end, 250).
+
+%% eSE's levels are the domain's: the defaults (entity: no model; cluster), and any level
+%% model_budget names, taken as it gives it (a partial one completed).
+the_domains_budget_levels() ->
+    #{per_sim_minute := 0} = ese_model:budget(entity),
+    #{per_sim_minute := 60, concurrent := 4} = ese_model:budget(cluster),
+    #{per_sim_minute := 0} = ese_model:budget(plane),            %% the satellites' name: no default here
+    application:set_env(ese, model_budget, #{host => #{per_sim_minute => 6, concurrent => 2, queue => 10},
+                                             cluster => #{concurrent => 1}}),
+    try
+        #{per_sim_minute := 6, concurrent := 2, queue := 10} = ese_model:budget(host),
+        #{per_sim_minute := 60, concurrent := 1, queue := 200} = ese_model:budget(cluster)
+    after
+        application:unset_env(ese, model_budget)
+    end.
+
+%% A goal's time per level: the top's times the level's factor, the domain's to set.
+the_domains_goal_timeouts() ->
+    application:set_env(ese, goal_timeout_ms, 1000),
+    try
+        700 = ese_mgr:goal_timeout(cluster),
+        1000 = ese_mgr:goal_timeout(host),
+        application:set_env(ese, goal_timeout_factors, #{cluster => 0.5, host => 0.8}),
+        500 = ese_mgr:goal_timeout(cluster),
+        800 = ese_mgr:goal_timeout(host)
+    after
+        application:unset_env(ese, goal_timeout_ms), application:unset_env(ese, goal_timeout_factors)
+    end.
 
 model_call(#{prompt := P, level := cluster}) -> {<<"test model: ", P/binary>>, <<"test-model-1">>}.
 

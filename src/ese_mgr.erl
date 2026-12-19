@@ -29,6 +29,9 @@
 -export([start_link/1, set_goal/3, run_goal/3, summary/4, escalate/2, info/1, whereis/1, register/2]).
 -export([transfer/3]).
 -export([epoch/1]).
+-ifdef(TEST).
+-export([goal_timeout/1]).
+-endif.
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -define(TAB, ese_managers).
@@ -279,9 +282,13 @@ answered_gone(_Child, #{goal_id := G}, #{goals := Gs, inflight := In} = S) ->
 %% A goal's time at each level: lower levels give up first, so a cluster reports
 %% its silent satellites as timeout before its parents give up on it, and the
 %% counts that reach the top are counts of satellites.
+%% A goal's time at a level: the top's, times the level's factor (goal_timeout_factors: a
+%% lower level gives up before the one above it, so the one above still answers). The
+%% domain names its levels; a cluster's default is 0.7, any other level's 1.0.
 goal_timeout(Level) ->
     T = application:get_env(ese, goal_timeout_ms, 60_000),
-    round(T * case Level of cluster -> 0.7; plane -> 0.8; shell -> 0.9; _ -> 1.0 end).
+    F = maps:get(Level, application:get_env(ese, goal_timeout_factors, #{cluster => 0.7}), 1.0),
+    round(T * F).
 
 %% -- aggregates by time -------------------------------------------------------------
 

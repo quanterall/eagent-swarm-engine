@@ -38,11 +38,12 @@
 -define(LOG, ese_model_log).
 
 %% Per level: calls per simulated minute, calls at once, queue length.
--define(DEFAULT_BUDGET, #{satellite => #{per_sim_minute => 0, concurrent => 0, queue => 0},
-                          cluster => #{per_sim_minute => 60, concurrent => 4, queue => 200},
-                          plane => #{per_sim_minute => 10, concurrent => 1, queue => 20},
-                          shell => #{per_sim_minute => 2, concurrent => 1, queue => 5},
-                          constellation => #{per_sim_minute => 1, concurrent => 1, queue => 2}}).
+%% The levels a domain needs no say in: an entity asks no model; a cluster manager may (its
+%% incidents). Every other level is the domain's own, as model_budget names it (the
+%% satellites: plane, shell, constellation); a level it does not name has no budget.
+-define(DEFAULT_BUDGET, #{entity => #{per_sim_minute => 0, concurrent => 0, queue => 0},
+                          cluster => #{per_sim_minute => 60, concurrent => 4, queue => 200}}).
+-define(NO_BUDGET, #{per_sim_minute => 0, concurrent => 0, queue => 0}).
 
 start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
@@ -53,11 +54,13 @@ ask(Level, #{key := _, prompt := _, sim_ns := _} = Req, NoModel, ReplyTo, Ref) -
 
 stats() -> gen_server:call(?MODULE, stats).
 
-budget(Level) -> maps:get(Level, budgets(), #{per_sim_minute => 0, concurrent => 0, queue => 0}).
+budget(Level) -> maps:get(Level, budgets(), ?NO_BUDGET).
 
+%% The defaults, with model_budget's levels over them: a level the domain names is taken as
+%% it gives it (a partial one completed from the default, or from no budget).
 budgets() ->
     Over = application:get_env(ese, model_budget, #{}),
-    maps:map(fun(L, B) -> maps:merge(B, maps:get(L, Over, #{})) end, ?DEFAULT_BUDGET).
+    maps:fold(fun(L, B, Acc) -> Acc#{L => maps:merge(maps:get(L, Acc, ?NO_BUDGET), B)} end, ?DEFAULT_BUDGET, Over).
 
 %% -- gen_server ---------------------------------------------------------------
 

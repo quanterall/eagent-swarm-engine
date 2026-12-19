@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0
+
+Two more things a domain now chooses itself, both found by the Antodon team (a security service on eAgent):
+- **The model budget's levels are the domain's.**
+  - Before, `ese_model` knew the satellites' levels (`satellite`, `plane`, `shell`, `constellation`), and ignored any
+    other level a domain gave in `model_budget`.
+  - Now the defaults are `entity` (no model) and `cluster` (60 calls a simulated minute, 4 at once, 200 waiting).
+    Any level `model_budget` names is taken as it gives it; a partial one is completed from the default, or from no
+    budget. A level not named has no budget.
+  - The managers' goal timeouts are scaled per level by `goal_timeout_factors` (default `#{cluster => 0.7}`, any
+    other level 1.0), no longer by the satellites' names.
+- **The owner agent's monitor settings are the domain's too.** A domain's profile part (`ese_agent:profile/1`) may
+  give `monitor`, eAgent's monitor section: the window, the judge, the cooldown. It is merged over eSE's defaults
+  (every 1 minute, a 1-minute window, a 10-minute cooldown). A security domain judges its metrics over a window.
+- **For a domain upgrading with levels beyond `entity` and `cluster`:** set `model_budget` and `goal_timeout_factors`
+  for them in its own config. The satellites' were:
+  - `model_budget => #{plane => #{per_sim_minute => 10, concurrent => 1, queue => 20}, shell => #{per_sim_minute => 2,
+    concurrent => 1, queue => 5}, constellation => #{per_sim_minute => 1, concurrent => 1, queue => 2}}`;
+  - `goal_timeout_factors => #{cluster => 0.7, plane => 0.8, shell => 0.9}`.
+
 ## 0.6.0
 
 Two things a domain could not choose before, both kept generic (the satellites' behaviour is unchanged):
